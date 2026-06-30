@@ -10,7 +10,7 @@ Scrcpy Control 是一个 macOS 上的 Android 投屏控制工具。它保留 QtS
 - Android 11 及以上支持将手机声音同步播放到电脑端，使用 scrcpy 原生音频能力，无需额外音频组件。
 - 支持在界面里调整码率、最大分辨率、最大帧率、窗口置顶、录制、息屏、横竖屏锁定等参数。
 - macOS App 已内置 scrcpy 4.0、adb 和运行依赖，删除 Downloads 目录里的原始下载包不会影响运行。
-- 镜像窗口标题为 `Scrcpy Control`，镜像子进程不会再以 `scrcpy` 单独显示在 Dock 中。
+- 镜像窗口标题为 `Scrcpy Control`，镜像子进程名为 `ScrcpyControlMirror`，不再以 `scrcpy` 显示。
 
 ## 系统要求
 

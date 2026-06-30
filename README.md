@@ -10,7 +10,7 @@ Scrcpy Control is a macOS Android mirroring controller. It keeps the QtScrcpy-st
 - Forward device audio to the Mac on Android 11+ using scrcpy native audio, with no extra audio helper required.
 - Configure video bitrate, maximum size, maximum FPS, always-on-top, recording, screen-off, and orientation from the UI.
 - Bundles scrcpy 4.0, adb, and runtime dependencies inside the macOS app.
-- The mirror window is titled `Scrcpy Control`, and the mirror subprocess is hidden from the Dock so it does not appear as a separate `scrcpy` app.
+- The mirror window is titled `Scrcpy Control`, and the mirror subprocess is named `ScrcpyControlMirror` instead of `scrcpy`.
 
 ## Requirements
 

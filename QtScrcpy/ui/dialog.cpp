@@ -933,7 +933,6 @@ void Dialog::startScrcpy()
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.insert("SDL_APP_NAME", "Scrcpy Control");
     env.insert("SDL_APP_ID", "local.ScrcpyControl.Mirror");
-    env.insert("SDL_MAC_BACKGROUND_APP", "1");
     m_scrcpy.setProcessEnvironment(env);
     if (scrcpyInfo.isFile()) {
         m_scrcpy.setWorkingDirectory(scrcpyInfo.absolutePath());
