@@ -75,9 +75,11 @@ public:
 private:
     explicit Config(QObject *parent = nullptr);
     const QString &getConfigPath();
+    const QString &getUserConfigPath();
 
 private:
     static QString s_configPath;
+    static QString s_userConfigPath;
     QPointer<QSettings> m_settings;
     QPointer<QSettings> m_userData;
 };

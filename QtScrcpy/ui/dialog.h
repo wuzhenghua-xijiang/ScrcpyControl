@@ -8,11 +8,11 @@
 #include <QSystemTrayIcon>
 #include <QListWidget>
 #include <QTimer>
+#include <QProcess>
 
 
 #include "adbprocess.h"
 #include "../QtScrcpyCore/include/QtScrcpyCore.h"
-#include "audio/audiooutput.h"
 
 namespace Ui
 {
@@ -28,6 +28,7 @@ public:
     explicit Dialog(QWidget *parent = 0);
     ~Dialog();
 
+    void allowQuit();
     void outLog(const QString &log, bool newLine = true);
     bool filterLog(const QString &log);
     void getIPbyIp();
@@ -63,8 +64,6 @@ private slots:
 
     void on_stopAudioBtn_clicked();
 
-    void on_installSndcpyBtn_clicked();
-
     void on_autoUpdatecheckBox_toggled(bool checked);
 
     void showIpEditMenu(const QPoint &pos);
@@ -79,7 +78,12 @@ private:
     void slotActivated(QSystemTrayIcon::ActivationReason reason);
     int findDeviceFromeSerialBox(bool wifi);
     quint32 getBitRate();
+    QString getBitRateArg();
     const QString &getServerPath();
+    QString getScrcpyPath();
+    QStringList buildScrcpyArgs(QString *error);
+    void startScrcpy();
+    void stopScrcpy();
     void loadIpHistory();
     void saveIpHistory(const QString &ip);
     void loadPortHistory();
@@ -97,8 +101,10 @@ private:
     QMenu *m_menu;
     QAction *m_showWindow;
     QAction *m_quit;
-    AudioOutput m_audioOutput;
     QTimer m_autoUpdatetimer;
+    QProcess m_scrcpy;
+    bool m_scrcpyAudioEnabled = true;
+    bool m_allowQuit = false;
 };
 
 #endif // DIALOG_H

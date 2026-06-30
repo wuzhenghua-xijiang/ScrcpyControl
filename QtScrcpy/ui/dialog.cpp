@@ -1,8 +1,11 @@
 ﻿#include <QDebug>
+#include <QDateTime>
+#include <QDir>
 #include <QFile>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QKeyEvent>
-#include <QRandomGenerator>
+#include <QProcessEnvironment>
 #include <QTime>
 #include <QTimer>
 
@@ -118,6 +121,7 @@ Dialog::Dialog(QWidget *parent) : QWidget(parent), ui(new Ui::Widget)
     m_hideIcon->show();
     connect(m_showWindow, &QAction::triggered, this, &Dialog::show);
     connect(m_quit, &QAction::triggered, this, [this]() {
+        m_allowQuit = true;
         m_hideIcon->hide();
         qApp->quit();
     });
@@ -125,12 +129,31 @@ Dialog::Dialog(QWidget *parent) : QWidget(parent), ui(new Ui::Widget)
 
     connect(&qsc::IDeviceManage::getInstance(), &qsc::IDeviceManage::deviceConnected, this, &Dialog::onDeviceConnected);
     connect(&qsc::IDeviceManage::getInstance(), &qsc::IDeviceManage::deviceDisconnected, this, &Dialog::onDeviceDisconnected);
+
+    connect(&m_scrcpy, &QProcess::readyReadStandardOutput, this, [this]() {
+        QString log = QString::fromLocal8Bit(m_scrcpy.readAllStandardOutput()).trimmed();
+        if (!log.isEmpty() && !filterLog(log)) {
+            outLog(log);
+        }
+    });
+    connect(&m_scrcpy, &QProcess::readyReadStandardError, this, [this]() {
+        QString log = QString::fromLocal8Bit(m_scrcpy.readAllStandardError()).trimmed();
+        if (!log.isEmpty() && !filterLog(log)) {
+            outLog(log);
+        }
+    });
+    connect(&m_scrcpy, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+            this, [this](int exitCode, QProcess::ExitStatus exitStatus) {
+        QString result = (exitStatus == QProcess::NormalExit) ? QString::number(exitCode) : QString("crashed");
+        outLog("scrcpy stopped, exit=" + result, false);
+    });
 }
 
 Dialog::~Dialog()
 {
     qDebug() << "~Dialog()";
     updateBootConfig(false);
+    stopScrcpy();
     qsc::IDeviceManage::getInstance().disconnectAllDevice();
     delete ui;
 }
@@ -191,6 +214,11 @@ void Dialog::initUI()
         connect(ui->devicePortEdt->lineEdit(), &QWidget::customContextMenuRequested,
                 this, &Dialog::showPortEditMenu);
     }
+}
+
+void Dialog::allowQuit()
+{
+    m_allowQuit = true;
 }
 
 void Dialog::updateBootConfig(bool toView)
@@ -308,6 +336,11 @@ void Dialog::slotActivated(QSystemTrayIcon::ActivationReason reason)
 
 void Dialog::closeEvent(QCloseEvent *event)
 {
+    if (m_allowQuit) {
+        event->accept();
+        return;
+    }
+
     this->hide();
     if (!Config::getInstance().getTrayMessageShown()) {
         Config::getInstance().setTrayMessageShown(true);
@@ -330,42 +363,12 @@ void Dialog::on_updateDevice_clicked()
 
 void Dialog::on_startServerBtn_clicked()
 {
-    outLog("start server...", false);
-
-    // this is ok that "original" toUshort is 0
-    quint16 videoSize = ui->maxSizeBox->currentText().trimmed().toUShort();
-    qsc::DeviceParams params;
-    params.serial = ui->serialBox->currentText().trimmed();
-    params.maxSize = videoSize;
-    params.bitRate = getBitRate();
-    // on devices with Android >= 10, the capture frame rate can be limited
-    params.maxFps = static_cast<quint32>(Config::getInstance().getMaxFps());
-    params.closeScreen = ui->closeScreenCheck->isChecked();
-    params.useReverse = ui->useReverseCheck->isChecked();
-    params.display = !ui->notDisplayCheck->isChecked();
-    params.renderExpiredFrames = Config::getInstance().getRenderExpiredFrames();
-    if (ui->lockOrientationBox->currentIndex() > 0) {
-        params.captureOrientationLock = 1;
-        params.captureOrientation = (ui->lockOrientationBox->currentIndex() - 1) * 90;
-    }
-    params.stayAwake = ui->stayAwakeCheck->isChecked();
-    params.recordFile = ui->recordScreenCheck->isChecked();
-    params.recordPath = ui->recordPathEdt->text().trimmed();
-    params.recordFileFormat = ui->formatBox->currentText().trimmed();
-    params.serverLocalPath = getServerPath();
-    params.serverRemotePath = Config::getInstance().getServerPath();
-    params.pushFilePath = Config::getInstance().getPushFilePath();
-    params.gameScript = getGameScript(ui->gameBox->currentText());
-    params.logLevel = Config::getInstance().getLogLevel();
-    params.codecOptions = Config::getInstance().getCodecOptions();
-    params.codecName = Config::getInstance().getCodecName();
-    params.scid = QRandomGenerator::global()->bounded(1, 10000) & 0x7FFFFFFF;
-
-    qsc::IDeviceManage::getInstance().connectDevice(params);
+    startScrcpy();
 }
 
 void Dialog::on_stopServerBtn_clicked()
 {
+    stopScrcpy();
     if (qsc::IDeviceManage::getInstance().disconnectDevice(ui->serialBox->currentText().trimmed())) {
         outLog("stop server");
     }
@@ -443,6 +446,9 @@ bool Dialog::filterLog(const QString &log)
         return true;
     }
     if (log.contains("Unable to set geometry")) {
+        return true;
+    }
+    if (log.contains("Could not set app name")) {
         return true;
     }
     return false;
@@ -603,6 +609,7 @@ void Dialog::on_clearOut_clicked()
 
 void Dialog::on_stopAllServerBtn_clicked()
 {
+    stopScrcpy();
     qsc::IDeviceManage::getInstance().disconnectAllDevice();
 }
 
@@ -771,6 +778,188 @@ quint32 Dialog::getBitRate()
             (ui->bitRateBox->currentText() == QString("Mbps") ? 1000000 : 1000);
 }
 
+QString Dialog::getBitRateArg()
+{
+    const QString value = ui->bitRateEdit->text().trimmed();
+    bool ok = false;
+    const quint32 bitRate = value.toUInt(&ok);
+    if (!ok || bitRate == 0) {
+        return QString();
+    }
+
+    return value + (ui->bitRateBox->currentText() == QString("Mbps") ? "M" : "K");
+}
+
+QString Dialog::getScrcpyPath()
+{
+    const QString envScrcpyPath = QString::fromLocal8Bit(qgetenv("QTSCRCPY_SCRCPY_PATH"));
+    const QString appDir = QCoreApplication::applicationDirPath();
+    QStringList candidates;
+    if (!envScrcpyPath.isEmpty()) {
+        candidates << envScrcpyPath;
+    }
+    candidates << appDir + "/scrcpy-macos-aarch64-v4.0/ScrcpyControlMirror"
+               << QDir(appDir + "/../Resources/scrcpy-macos-aarch64-v4.0").filePath("ScrcpyControlMirror")
+               << appDir + "/scrcpy-macos-aarch64-v4.0/scrcpy"
+               << QDir(appDir + "/../Resources/scrcpy-macos-aarch64-v4.0").filePath("scrcpy")
+               << "/Applications/scrcpy.app/Contents/Resources/scrcpy-macos-aarch64-v4.0/scrcpy"
+               << "/opt/homebrew/bin/scrcpy"
+               << "/usr/local/bin/scrcpy";
+
+    for (const auto &path : candidates) {
+        QFileInfo fileInfo(path);
+        if (fileInfo.isFile() && fileInfo.isExecutable()) {
+            return fileInfo.absoluteFilePath();
+        }
+    }
+
+    return "scrcpy";
+}
+
+QStringList Dialog::buildScrcpyArgs(QString *error)
+{
+    QStringList args;
+    QString serial = ui->serialBox->currentText().trimmed();
+    if (!serial.isEmpty()) {
+        args << QString("--serial=%1").arg(serial);
+    }
+    args << "--window-title=Scrcpy Control";
+
+    const QString bitRateArg = getBitRateArg();
+    if (!bitRateArg.isEmpty()) {
+        args << QString("--video-bit-rate=%1").arg(bitRateArg);
+    }
+
+    // "original" is intentionally converted to 0, which means unlimited in scrcpy.
+    quint16 videoSize = ui->maxSizeBox->currentText().trimmed().toUShort();
+    args << QString("--max-size=%1").arg(videoSize);
+
+    int maxFps = Config::getInstance().getMaxFps();
+    if (maxFps > 0) {
+        args << QString("--max-fps=%1").arg(maxFps);
+    }
+
+    if (!ui->useReverseCheck->isChecked()) {
+        args << "--force-adb-forward";
+    }
+    if (ui->closeScreenCheck->isChecked()) {
+        args << "--turn-screen-off";
+    }
+    if (ui->stayAwakeCheck->isChecked()) {
+        args << "--stay-awake";
+    }
+    if (ui->alwaysTopCheck->isChecked()) {
+        args << "--always-on-top";
+    }
+    if (ui->framelessCheck->isChecked()) {
+        args << "--window-borderless";
+    }
+    if (ui->fpsCheck->isChecked()) {
+        args << "--print-fps";
+    }
+    if (!m_scrcpyAudioEnabled) {
+        args << "--no-audio";
+    }
+    if (ui->lockOrientationBox->currentIndex() > 0) {
+        args << QString("--capture-orientation=@%1").arg((ui->lockOrientationBox->currentIndex() - 1) * 90);
+    }
+
+    QString codecOptions = Config::getInstance().getCodecOptions().trimmed();
+    QString codecName = Config::getInstance().getCodecName().trimmed();
+    if (codecOptions == "\"\"") {
+        codecOptions.clear();
+    }
+    if (codecName == "\"\"") {
+        codecName.clear();
+    }
+    if (!codecOptions.isEmpty()) {
+        args << QString("--video-codec-options=%1").arg(codecOptions);
+    }
+    if (!codecName.isEmpty()) {
+        args << QString("--video-encoder=%1").arg(codecName);
+    }
+
+    if (ui->recordScreenCheck->isChecked()) {
+        QString recordDir = ui->recordPathEdt->text().trimmed();
+        if (recordDir.isEmpty()) {
+            if (error) {
+                *error = "please select record save path";
+            }
+            return QStringList();
+        }
+
+        QDir dir(recordDir);
+        if (!dir.exists() && !dir.mkpath(".")) {
+            if (error) {
+                *error = "create record save path failed: " + recordDir;
+            }
+            return QStringList();
+        }
+
+        QString format = ui->formatBox->currentText().trimmed();
+        if (format.isEmpty()) {
+            format = "mp4";
+        }
+        QString fileName = QString("scrcpy_%1.%2")
+                .arg(QDateTime::currentDateTime().toString("yyyyMMdd_hhmmss"))
+                .arg(format);
+        args << QString("--record=%1").arg(dir.filePath(fileName));
+        args << QString("--record-format=%1").arg(format);
+        if (ui->notDisplayCheck->isChecked()) {
+            args << "--no-window";
+        }
+    } else if (ui->notDisplayCheck->isChecked()) {
+        args << "--no-video";
+    }
+
+    return args;
+}
+
+void Dialog::startScrcpy()
+{
+    QString error;
+    QStringList args = buildScrcpyArgs(&error);
+    if (!error.isEmpty()) {
+        outLog("scrcpy config error: " + error, false);
+        return;
+    }
+
+    QString scrcpyPath = getScrcpyPath();
+    QFileInfo scrcpyInfo(scrcpyPath);
+    stopScrcpy();
+
+    m_scrcpy.setProgram(scrcpyPath);
+    m_scrcpy.setArguments(args);
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert("SDL_APP_NAME", "Scrcpy Control");
+    env.insert("SDL_APP_ID", "local.ScrcpyControl.Mirror");
+    env.insert("SDL_MAC_BACKGROUND_APP", "1");
+    m_scrcpy.setProcessEnvironment(env);
+    if (scrcpyInfo.isFile()) {
+        m_scrcpy.setWorkingDirectory(scrcpyInfo.absolutePath());
+    }
+
+    outLog("start scrcpy: " + scrcpyPath + " " + args.join(" "), false);
+    m_scrcpy.start();
+    if (!m_scrcpy.waitForStarted(3000)) {
+        outLog("start scrcpy failed: " + m_scrcpy.errorString(), false);
+    }
+}
+
+void Dialog::stopScrcpy()
+{
+    if (m_scrcpy.state() == QProcess::NotRunning) {
+        return;
+    }
+
+    outLog("stop scrcpy...", false);
+    m_scrcpy.terminate();
+    if (!m_scrcpy.waitForFinished(3000)) {
+        m_scrcpy.kill();
+        m_scrcpy.waitForFinished(1000);
+    }
+}
+
 const QString &Dialog::getServerPath()
 {
     static QString serverPath;
@@ -786,26 +975,18 @@ const QString &Dialog::getServerPath()
 
 void Dialog::on_startAudioBtn_clicked()
 {
-    if (ui->serialBox->count() == 0) {
-        qWarning() << "No device is connected!";
-        return;
-    }
-
-    m_audioOutput.start(ui->serialBox->currentText(), 28200);
+    m_scrcpyAudioEnabled = true;
+    outLog("scrcpy native audio enabled", false);
+    startScrcpy();
 }
 
 void Dialog::on_stopAudioBtn_clicked()
 {
-    m_audioOutput.stop();
-}
-
-void Dialog::on_installSndcpyBtn_clicked()
-{
-    if (ui->serialBox->count() == 0) {
-        qWarning() << "No device is connected!";
-        return;
+    m_scrcpyAudioEnabled = false;
+    outLog("scrcpy native audio disabled", false);
+    if (m_scrcpy.state() != QProcess::NotRunning) {
+        startScrcpy();
     }
-    m_audioOutput.installonly(ui->serialBox->currentText(), 28200);
 }
 
 void Dialog::on_autoUpdatecheckBox_toggled(bool checked)

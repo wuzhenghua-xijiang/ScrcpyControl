@@ -108,7 +108,7 @@ set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
-set(qt_required_components Widgets Network Multimedia)
+set(qt_required_components Widgets Network)
 
 if (QT_DESIRED_VERSION MATCHES 6)
     # list(APPEND qt_required_components Core5Compat)
@@ -125,7 +125,6 @@ find_package(Qt${QT_DESIRED_VERSION} REQUIRED COMPONENTS ${qt_required_component
 set(LINK_LIBS
     Qt${QT_DESIRED_VERSION}::Widgets
     Qt${QT_DESIRED_VERSION}::Network
-    Qt${QT_DESIRED_VERSION}::Multimedia
 )
 
 if (QT_DESIRED_VERSION MATCHES 6)
@@ -160,13 +159,6 @@ set(QC_UIBASE_SOURCES
     uibase/magneticwidget.cpp
 )
 source_group(uibase FILES ${QC_UIBASE_SOURCES})
-
-# audio
-set(QC_AUDIO_SOURCES
-    audio/audiooutput.h
-    audio/audiooutput.cpp
-)
-source_group(audio FILES ${QC_AUDIO_SOURCES})
 
 # ui
 set(QC_UI_SOURCES
@@ -263,7 +255,6 @@ set(QC_PROJECT_SOURCES
     ${QC_MAIN_SOURCES}
     ${QC_GROUP_CONTROLLER}
     ${QC_PLANTFORM_SOURCES}
-    ${QC_AUDIO_SOURCES}
 )
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
@@ -313,29 +304,49 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Windows")
     get_target_property(QSC_BIN_OUTPUT_PATH ${PROJECT_NAME} RUNTIME_OUTPUT_DIRECTORY)
     set(QSC_DEPLOY_PATH ${QSC_BIN_OUTPUT_PATH})
 
-    add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/sndcpy/sndcpy.bat" "${QSC_BIN_OUTPUT_PATH}"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/sndcpy/sndcpy.apk" "${QSC_BIN_OUTPUT_PATH}"
-    )
 endif()
 
 # MacOS
 if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
     # qt6 need 10.15 or later
     set(CMAKE_OSX_DEPLOYMENT_TARGET "10.15")
+    set(QC_MACOS_BUNDLE_NAME "ScrcpyControl")
+    set_target_properties(${PROJECT_NAME} PROPERTIES
+        OUTPUT_NAME "${QC_MACOS_BUNDLE_NAME}"
+    )
+    set(QTSCRCPY_SCRCPY_DIST "" CACHE PATH "Path to the official scrcpy macOS distribution directory")
+    if(NOT QTSCRCPY_SCRCPY_DIST)
+        foreach(QTSCRCPY_SCRCPY_DIST_CANDIDATE
+            "${CMAKE_CURRENT_SOURCE_DIR}/../output/${QC_CPU_ARCH}/${CMAKE_BUILD_TYPE}/${QC_MACOS_BUNDLE_NAME}.app/Contents/Resources/scrcpy-macos-aarch64-v4.0"
+            "$ENV{HOME}/Downloads/scrcpy-macos-aarch64-v4.0"
+            "/Applications/scrcpy.app/Contents/Resources/scrcpy-macos-aarch64-v4.0"
+        )
+            if(EXISTS "${QTSCRCPY_SCRCPY_DIST_CANDIDATE}/scrcpy")
+                set(QTSCRCPY_SCRCPY_DIST "${QTSCRCPY_SCRCPY_DIST_CANDIDATE}")
+                break()
+            endif()
+        endforeach()
+    endif()
 
     # copy bundle file
     get_target_property(MACOS_BUNDLE_PATH ${PROJECT_NAME} RUNTIME_OUTPUT_DIRECTORY)
-    set(MACOS_BUNDLE_PATH ${MACOS_BUNDLE_PATH}/${PROJECT_NAME}.app/Contents)
+    set(MACOS_BUNDLE_PATH ${MACOS_BUNDLE_PATH}/${QC_MACOS_BUNDLE_NAME}.app/Contents)
 
     set(QSC_DEPLOY_PATH ${MACOS_BUNDLE_PATH})
 
     add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
         # config file copy to Contents/MacOS/config
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${MACOS_BUNDLE_PATH}/MacOS/config"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/../config/config.ini" "${MACOS_BUNDLE_PATH}/MacOS/config/config.ini"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/sndcpy/sndcpy.sh" "${MACOS_BUNDLE_PATH}/MacOS"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/sndcpy/sndcpy.apk" "${MACOS_BUNDLE_PATH}/MacOS"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/../keymap" "${MACOS_BUNDLE_PATH}/MacOS/keymap"
     )
+
+    if(EXISTS "${QTSCRCPY_SCRCPY_DIST}/scrcpy")
+        add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_directory "${QTSCRCPY_SCRCPY_DIST}" "${MACOS_BUNDLE_PATH}/Resources/scrcpy-macos-aarch64-v4.0"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${QTSCRCPY_SCRCPY_DIST}/scrcpy" "${MACOS_BUNDLE_PATH}/Resources/scrcpy-macos-aarch64-v4.0/ScrcpyControlMirror"
+        )
+    endif()
 
     # Step 2. ues MACOSX_PACKAGE_LOCATION copy icns to Resources
     set_source_files_properties(
@@ -363,11 +374,6 @@ endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     get_target_property(QSC_BIN_OUTPUT_PATH ${PROJECT_NAME} RUNTIME_OUTPUT_DIRECTORY)
     set(QSC_DEPLOY_PATH ${QSC_BIN_OUTPUT_PATH})
-
-    add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/sndcpy/sndcpy.sh" "${QSC_BIN_OUTPUT_PATH}"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/sndcpy/sndcpy.apk" "${QSC_BIN_OUTPUT_PATH}"
-    )
 
     set(THREADS_PREFER_PTHREAD_FLAG ON)
     find_package(Threads REQUIRED)

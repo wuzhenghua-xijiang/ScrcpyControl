@@ -1,6 +1,8 @@
 ﻿#include <QCoreApplication>
+#include <QDir>
 #include <QFileInfo>
 #include <QSettings>
+#include <QStandardPaths>
 #include <QDebug>
 
 #include "config.h"
@@ -119,11 +121,12 @@
 #define PORT_HISTORY_MAX 10
 
 QString Config::s_configPath = "";
+QString Config::s_userConfigPath = "";
 
 Config::Config(QObject *parent) : QObject(parent)
 {
     m_settings = new QSettings(getConfigPath() + "/config.ini", QSettings::IniFormat);
-    m_userData = new QSettings(getConfigPath() + "/userdata.ini", QSettings::IniFormat);
+    m_userData = new QSettings(getUserConfigPath() + "/userdata.ini", QSettings::IniFormat);
 #if (QT_VERSION < QT_VERSION_CHECK(6, 0, 0))
     m_settings->setIniCodec("UTF-8");
     m_userData->setIniCodec("UTF-8");
@@ -148,7 +151,7 @@ const QString &Config::getConfigPath()
             // mac系统当从finder打开app时，默认工作目录不再是可执行程序的目录了，而是"/"
             // 而Qt的获取工作目录的api都依赖QCoreApplication的初始化，所以使用mac api获取当前目录
 #ifdef Q_OS_OSX
-            // get */QtScrcpy.app path
+            // get */ScrcpyControl.app path
             s_configPath = Path::GetCurrentPath();
             s_configPath += "/Contents/MacOS/config";
 #else
@@ -157,6 +160,29 @@ const QString &Config::getConfigPath()
         }
     }
     return s_configPath;
+}
+
+const QString &Config::getUserConfigPath()
+{
+    if (s_userConfigPath.isEmpty()) {
+        s_userConfigPath = QString::fromLocal8Bit(qgetenv("QTSCRCPY_USER_CONFIG_PATH"));
+        QFileInfo fileInfo(s_userConfigPath);
+        if (s_userConfigPath.isEmpty() || (!fileInfo.exists() && !fileInfo.absoluteDir().exists())) {
+#ifdef Q_OS_OSX
+            s_userConfigPath = QDir::homePath() + "/Library/Application Support/ScrcpyControl";
+#else
+            QString appDataPath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+            s_userConfigPath = appDataPath.isEmpty()
+                    ? (QDir::homePath() + "/.config/ScrcpyControl")
+                    : appDataPath;
+#endif
+        }
+        QDir dir(s_userConfigPath);
+        if (!dir.exists()) {
+            dir.mkpath(".");
+        }
+    }
+    return s_userConfigPath;
 }
 
 void Config::setUserBootConfig(const UserBootConfig &config)
