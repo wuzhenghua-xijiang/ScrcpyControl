@@ -1,0 +1,55 @@
+diff --git a/app/src/keyboard_sdk.c b/app/src/keyboard_sdk.c
+index 466a1ae..b80f14f 100644
+--- a/app/src/keyboard_sdk.c
++++ b/app/src/keyboard_sdk.c
+@@ -11,6 +11,7 @@
+ #include "control_msg.h"
+ #include "controller.h"
+ #include "input_events.h"
++#include "util/acksync.h"
+ #include "util/intmap.h"
+ #include "util/log.h"
+ 
+@@ -314,16 +315,37 @@ sc_key_processor_process_text(struct sc_key_processor *kp,
+         }
+     }
+ 
++    const char *p = event->text;
++    bool has_non_ascii = false;
++    while (*p) {
++        if ((unsigned char) *p >= 0x80) {
++            has_non_ascii = true;
++            break;
++        }
++        ++p;
++    }
++
+     struct sc_control_msg msg;
+-    msg.type = SC_CONTROL_MSG_TYPE_INJECT_TEXT;
+-    msg.inject_text.text = strdup(event->text);
+-    if (!msg.inject_text.text) {
++    char *text = strdup(event->text);
++    if (!text) {
+         LOGW("Could not strdup input text");
+         return;
+     }
++
++    if (has_non_ascii) {
++        msg.type = SC_CONTROL_MSG_TYPE_SET_CLIPBOARD;
++        msg.set_clipboard.sequence = SC_SEQUENCE_INVALID;
++        msg.set_clipboard.text = text;
++        msg.set_clipboard.paste = true;
++    } else {
++        msg.type = SC_CONTROL_MSG_TYPE_INJECT_TEXT;
++        msg.inject_text.text = text;
++    }
++
+     if (!sc_controller_push_msg(kb->controller, &msg)) {
+-        free(msg.inject_text.text);
+-        LOGW("Could not request 'inject text'");
++        free(text);
++        LOGW("Could not request '%s'",
++             has_non_ascii ? "paste text" : "inject text");
+     }
+ }
+ 

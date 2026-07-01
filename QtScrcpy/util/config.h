@@ -23,6 +23,7 @@ struct UserBootConfig
     bool simpleMode       = false;
     bool autoUpdateDevice = true;
     bool showToolbar      = true;
+    int keyboardModeIndex = 0;
 };
 
 class QSettings;

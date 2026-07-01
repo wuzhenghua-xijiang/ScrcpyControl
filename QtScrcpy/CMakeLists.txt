@@ -342,9 +342,14 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
     )
 
     if(EXISTS "${QTSCRCPY_SCRCPY_DIST}/scrcpy")
+        set(QTSCRCPY_MIRROR_BINARY "${QTSCRCPY_SCRCPY_DIST}/scrcpy")
+        if(EXISTS "${QTSCRCPY_SCRCPY_DIST}/ScrcpyControlMirror")
+            set(QTSCRCPY_MIRROR_BINARY "${QTSCRCPY_SCRCPY_DIST}/ScrcpyControlMirror")
+        endif()
         add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_directory "${QTSCRCPY_SCRCPY_DIST}" "${MACOS_BUNDLE_PATH}/Resources/scrcpy-macos-aarch64-v4.0"
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${QTSCRCPY_SCRCPY_DIST}/scrcpy" "${MACOS_BUNDLE_PATH}/Resources/scrcpy-macos-aarch64-v4.0/ScrcpyControlMirror"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${QTSCRCPY_MIRROR_BINARY}" "${MACOS_BUNDLE_PATH}/Resources/scrcpy-macos-aarch64-v4.0/ScrcpyControlMirror"
+            COMMAND /bin/sh "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/codesign-scrcpy-resources.sh" "${MACOS_BUNDLE_PATH}/Resources/scrcpy-macos-aarch64-v4.0"
         )
     endif()
 

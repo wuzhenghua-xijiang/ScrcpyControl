@@ -9,6 +9,8 @@ Scrcpy Control is a macOS Android mirroring controller. It keeps the QtScrcpy-st
 - Connect Android devices over USB or Wi-Fi.
 - Forward device audio to the Mac on Android 11+ using scrcpy native audio, with no extra audio helper required.
 - Configure video bitrate, maximum size, maximum FPS, always-on-top, recording, screen-off, and orientation from the UI.
+- Switch keyboard input modes: `Text input` is better for IME text entry, while `Physical keyboard` can improve Enter and shortcut behavior in some apps.
+- Fix CJK input from macOS IMEs: non-ASCII text is pasted through the Android clipboard, while English input keeps the normal key/text path.
 - Bundles scrcpy 4.0, adb, and runtime dependencies inside the macOS app.
 - The mirror window is titled `Scrcpy Control`, and the mirror subprocess is named `ScrcpyControlMirror` instead of `scrcpy`.
 
@@ -39,6 +41,18 @@ xattr -dr com.apple.quarantine /Applications/ScrcpyControl.app
 
 The bitrate field is passed to scrcpy as arguments such as `--video-bit-rate=30M`. Restart mirroring after changing bitrate. On static screens, 1M and 60M may look similar; motion-heavy content or recording file size makes the difference easier to see.
 
+The default keyboard mode is `Text input`, which launches scrcpy with `--keyboard=sdk --prefer-text` for better normal text and IME input. If the target app does not treat Enter as send, switch `keyboard` to `Physical keyboard` and restart mirroring. This uses `--keyboard=uhid`, closer to a hardware keyboard. Whether Enter sends is still controlled by the Android app's input field settings.
+
+When a macOS IME commits Chinese text, upstream scrcpy may fail with `Could not inject char u+...` on some Android devices. Scrcpy Control bundles a patched `ScrcpyControlMirror`: non-ASCII text such as CJK or emoji is sent by setting the Android clipboard and pressing paste, while ASCII text keeps the normal injection path.
+
+## Troubleshooting
+
+### Text works, but Enter does not send
+
+- Make sure the Android input focus is inside the text field.
+- Try `keyboard: Physical keyboard`, then restart mirroring.
+- If it still does not send, the Android app likely treats Enter as newline or disables Enter-to-send. Enable that app setting, or tap the send button.
+
 ## Build macOS
 
 Qt 5 and the official scrcpy macOS aarch64 distribution are required.
@@ -53,6 +67,13 @@ cmake -S . -B ci/build_temp -G Ninja \
 
 cmake --build ci/build_temp --config RelWithDebInfo -j8
 macdeployqt output/arm64/RelWithDebInfo/ScrcpyControl.app
+codesign --force --deep --sign - output/arm64/RelWithDebInfo/ScrcpyControl.app
+```
+
+To rebuild the bundled patched mirror from upstream scrcpy v4.0:
+
+```bash
+scripts/rebuild-scrcpy-control-mirror.sh /path/to/scrcpy-v4.0-src /path/to/scrcpy-macos-aarch64-v4.0
 ```
 
 ## Credits

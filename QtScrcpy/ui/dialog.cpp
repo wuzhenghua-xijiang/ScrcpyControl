@@ -185,6 +185,9 @@ void Dialog::initUI()
     ui->maxSizeBox->addItem("1920");
     ui->maxSizeBox->addItem(tr("original"));
 
+    ui->keyboardModeBox->addItem(tr("Text input"));
+    ui->keyboardModeBox->addItem(tr("Physical keyboard"));
+
     ui->formatBox->addItem("mp4");
     ui->formatBox->addItem("mkv");
 
@@ -251,6 +254,11 @@ void Dialog::updateBootConfig(bool toView)
         ui->useSingleModeCheck->setChecked(config.simpleMode);
         ui->autoUpdatecheckBox->setChecked(config.autoUpdateDevice);
         ui->showToolbar->setChecked(config.showToolbar);
+        int keyboardModeIndex = config.keyboardModeIndex;
+        if (keyboardModeIndex < 0 || keyboardModeIndex >= ui->keyboardModeBox->count()) {
+            keyboardModeIndex = 0;
+        }
+        ui->keyboardModeBox->setCurrentIndex(keyboardModeIndex);
     } else {
         UserBootConfig config;
 
@@ -270,6 +278,7 @@ void Dialog::updateBootConfig(bool toView)
         config.simpleMode = ui->useSingleModeCheck->isChecked();
         config.autoUpdateDevice = ui->autoUpdatecheckBox->isChecked();
         config.showToolbar = ui->showToolbar->isChecked();
+        config.keyboardModeIndex = ui->keyboardModeBox->currentIndex();
 
         // 保存当前IP到历史记录
         QString currentIp = ui->deviceIpEdt->currentText().trimmed();
@@ -824,6 +833,13 @@ QStringList Dialog::buildScrcpyArgs(QString *error)
         args << QString("--serial=%1").arg(serial);
     }
     args << "--window-title=Scrcpy Control";
+    args << "--mouse=sdk";
+    if (ui->keyboardModeBox->currentIndex() == 1) {
+        args << "--keyboard=uhid";
+    } else {
+        args << "--keyboard=sdk";
+        args << "--prefer-text";
+    }
 
     const QString bitRateArg = getBitRateArg();
     if (!bitRateArg.isEmpty()) {
